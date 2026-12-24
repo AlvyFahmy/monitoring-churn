@@ -64,7 +64,7 @@
     .error-box.active { display: block; }
     .output-card { max-width: 1320px; border: 1px solid var(--border); background: #fff; }
     .output-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--light-border); background: var(--panel); font-size: 12px; font-weight: 700; }
-    pre#waPreview { margin: 0; padding: 14px; font-family: Consolas, "Courier New", monospace; font-size: 13px; line-height: 1.42; overflow-x: auto; white-space: pre; background: #fff; color: var(--fg); min-height: 170px; }
+    #waPreview { margin: 0; padding: 14px; font-family: Consolas, "Courier New", monospace; font-size: 13px; line-height: 1.42; overflow-x: auto; background: #fff; color: var(--fg); min-height: 170px; }
     .hint { margin-top: 8px; font-size: 11px; color: var(--muted); max-width: 1320px; }
   </style>
 </head>
@@ -97,11 +97,19 @@
     </label>
     <button class="btn wa" id="copyImgBtn" type="button">Copy Gambar (PNG)</button>
     <button class="btn primary" id="dlImgBtn" type="button">Download PNG</button>
+    <button class="btn primary" id="dlPdfBtn" type="button">Download PDF</button>
     <button class="btn" id="copyCaptionBtn" type="button">Copy Caption WA</button>
     <button class="btn" id="copyWaBtn" type="button">Copy Semua (```)</button>
     <button class="btn" id="csvBtn" type="button">Export CSV</button>
     <button class="btn" id="clearBtn" type="button">Kosongkan</button>
     <span class="status" id="statusText">Kosong</span>
+  </div>
+
+  <div class="toolbar">
+    <label style="flex:1;min-width:280px;">Subject <input type="text" id="emailSubject" style="flex:1;font:inherit;padding:4px 6px;border:1px solid var(--light-border);" /></label>
+    <button class="btn" id="copySubjectBtn" type="button">Copy Subject</button>
+    <button class="btn wa" id="copyEmailBtn" type="button">Copy Body Email</button>
+    <button class="btn" id="mailtoBtn" type="button">Buka Draft Email</button>
   </div>
 
   <div class="progress-box" id="progressBox" role="status" aria-live="polite">
@@ -115,11 +123,11 @@
 
   <div class="output-card">
     <div class="output-head">
-      <span>Preview Consolas (Judul + Insight + Daily + Vintage + Paket + Group Branch)</span>
+      <span>Preview body email</span>
       <span id="metaInfo" style="color:var(--muted); font-weight:400;"></span>
     </div>
-    <pre id="waPreview">Menyiapkan data dari GitHub (AlvyFahmy/monitoring-churn @ main)...
-Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manual.</pre>
+    <div id="waPreview">Menyiapkan data dari GitHub (AlvyFahmy/monitoring-churn @ main)...
+Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manual.</div>
   </div>
 
   <div class="hint">
@@ -184,7 +192,7 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       const box = document.getElementById('progressBox');
       const statusEl = document.getElementById('statusText');
       box.classList.toggle('active', isBusy);
-      ['refreshGhBtn','autoLoadGh','fileInput','targetMonth','cmp1Month','cmp2Month','cutoffDay','windowDays','groupFilter','branchFilter','serviceFilter','statusFilter','copyImgBtn','dlImgBtn','copyCaptionBtn','copyWaBtn','csvBtn','clearBtn']
+      ['refreshGhBtn','autoLoadGh','fileInput','targetMonth','cmp1Month','cmp2Month','cutoffDay','windowDays','groupFilter','branchFilter','serviceFilter','statusFilter','copyImgBtn','dlImgBtn','dlPdfBtn','copyCaptionBtn','copyWaBtn','csvBtn','clearBtn','emailSubject','copySubjectBtn','copyEmailBtn','mailtoBtn']
         .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = isBusy; });
       if (isBusy) {
         document.getElementById('progressText').textContent = message;
@@ -386,6 +394,14 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
 
     const getSortedKeys = () => Object.keys(state.meta).sort();
 
+    function setYesterday() {
+      const y = new Date(); y.setDate(y.getDate() - 1);
+      document.getElementById('cutoffDay').value = y.getDate();
+      const key = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0');
+      state.selectedTarget = state.meta[key] ? key : '';
+      state.selectedCmp1 = state.selectedCmp2 = '';
+    }
+
     function syncMonthSelectors() {
       const keys = getSortedKeys();
       const tSel = document.getElementById('targetMonth');
@@ -400,11 +416,9 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       fill(tSel, false); fill(c1Sel, true); fill(c2Sel, true);
       if (!keys.length) { state.selectedTarget = state.selectedCmp1 = state.selectedCmp2 = ''; return; }
       if (!keys.includes(state.selectedTarget)) state.selectedTarget = keys[keys.length - 1];
-      if (!keys.includes(state.selectedCmp1) || state.selectedCmp1 === state.selectedTarget) state.selectedCmp1 = keys.length >= 2 ? keys[keys.length - 2] : '';
-      if (!keys.includes(state.selectedCmp2) || [state.selectedTarget, state.selectedCmp1].includes(state.selectedCmp2)) {
-        const cands = keys.filter(k => k !== state.selectedTarget && k !== state.selectedCmp1);
-        state.selectedCmp2 = cands.length ? cands[cands.length - 1] : '';
-      }
+      const before = keys.filter(k => k < state.selectedTarget).reverse();
+      if (!keys.includes(state.selectedCmp1) || state.selectedCmp1 === state.selectedTarget) state.selectedCmp1 = before[0] || '';
+      if (!keys.includes(state.selectedCmp2) || [state.selectedTarget, state.selectedCmp1].includes(state.selectedCmp2)) state.selectedCmp2 = before.find(k => k !== state.selectedCmp1) || '';
       tSel.value = state.selectedTarget; c1Sel.value = state.selectedCmp1; c2Sel.value = state.selectedCmp2;
     }
 
@@ -455,6 +469,75 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       return { headers, rows, totalRow, lines: buildAsciiTable(headers, aligns, rows, [totalRow], true) };
     }
 
+    function buildDimInsights(label, buckets, maps, targetKey, cmpKeys, top = 2) {
+      const t = maps[targetKey];
+      const total = buckets.reduce((a, b) => a + (t[b] || 0), 0);
+      const out = [`▸ Insight per ${label}`];
+      if (!total) { out.push('• Tidak ada churn pada filter ini'); return out; }
+      const big = buckets.filter(b => t[b] > 0).sort((a, b) => t[b] - t[a]).slice(0, 3);
+      out.push('• Terbesar: ' + big.map(b => `${b} ${fmtInt(t[b])} (${fmtShare(t[b], total)})`).join(', '));
+      for (const ck of cmpKeys) {
+        const diff = buckets.map(b => { const cur = t[b] || 0, prev = maps[ck][b] || 0; return { b, cur, prev, d: cur - prev }; });
+        const fmt = x => `${x.b} ${fmtDelta(x.d)}` + (x.prev ? ` (${fmtPct(x.cur, x.prev)})` : ' (sebelumnya 0)');
+        const up = diff.filter(x => x.d > 0).sort((a, b) => b.d - a.d).slice(0, top);
+        const down = diff.filter(x => x.d < 0).sort((a, b) => a.d - b.d).slice(0, top);
+        const m = state.meta[ck].short;
+        out.push(`• vs ${m} ▲ naik: ` + (up.length ? up.map(fmt).join(', ') : 'tidak ada'));
+        out.push(`• vs ${m} ▼ turun: ` + (down.length ? down.map(fmt).join(', ') : 'tidak ada'));
+      }
+      return out;
+    }
+
+    const escHtml = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const FONT = "font-family:Consolas,'Courier New',monospace;";
+
+    const noteHtml = notes => (notes || []).map(l => `<p style="${FONT}font-size:9.5pt;margin:${l.startsWith('▸') ? '6px 0 0;font-weight:bold' : '0;padding-left:12px'};">${escHtml(l.trim())}</p>`).join('');
+
+    function htmlTable(t) {
+      const row = (cells, bg, bold, head) => '<tr>' + cells.map((c, i) => {
+        const v = String(c).trim();
+        const color = !head && /^\+[1-9]|^\+0,[1-9]/.test(v) ? '#b91c1c' : (!head && /^-\d/.test(v) ? '#047857' : '#111827');
+        const tag = head ? 'th' : 'td';
+        return `<${tag} bgcolor="${bg}" align="${i ? 'right' : 'left'}" style="${FONT}font-size:9pt;border:1px solid #9ca3af;padding:3px 8px;white-space:nowrap;background:${bg};color:${head ? '#0c3b66' : color};font-weight:${bold || head ? 'bold' : 'normal'};">${escHtml(c)}</${tag}>`;
+      }).join('') + '</tr>';
+      return `<p style="${FONT}font-size:10pt;font-weight:bold;margin:14px 0 4px;">${escHtml(t.title)}</p>`
+        + '<table border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;">'
+        + row(t.headers, '#bfe3ff', true, true)
+        + t.rows.map(r => row(r, '#ffffff')).join('')
+        + t.foot.map(r => row(r, '#fff4cc', true)).join('')
+        + '</table>' + noteHtml(t.notes);
+    }
+
+    function buildEmail() {
+      const e = state.lastEmail;
+      const p = (txt, extra = '') => `<p style="${FONT}font-size:10pt;margin:0;${extra}">${escHtml(txt)}</p>`;
+      const gap = p('\u00a0');
+      const html = '<div>' + p('Dear All,') + gap + p('Berikut report ' + e.title + '.')
+        + e.tables.map(htmlTable).join('') + gap + p('Terima kasih.') + '</div>';
+      const tsv = e.tables.map(t => [t.title, ...[t.headers, ...t.rows, ...t.foot].map(r => r.join('\t')), ...t.notes].join('\n')).join('\n\n');
+      const text = ['Dear All,', '', 'Berikut report ' + e.title + '.', '', tsv, '', 'Terima kasih.'].join('\n');
+      return { html, text };
+    }
+
+    async function copyEmail() {
+      if (!state.lastEmail) return;
+      const { html, text } = buildEmail();
+      const ok = () => { const s = document.getElementById('statusText'); s.className = 'status ok'; s.textContent = 'Body email disalin! Paste (Ctrl+V) di email.'; };
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([text], { type: 'text/plain' })
+        })]);
+        ok();
+      } catch {
+        const h = e => { e.clipboardData.setData('text/html', html); e.clipboardData.setData('text/plain', text); e.preventDefault(); };
+        document.addEventListener('copy', h);
+        const done = document.execCommand('copy');
+        document.removeEventListener('copy', h);
+        done ? ok() : showError('Gagal menyalin body email. Coba buka di Chrome/Edge.');
+      }
+    }
+
     function render() {
       const preview = document.getElementById('waPreview');
       const metaInfo = document.getElementById('metaInfo');
@@ -468,7 +551,7 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       };
       const keys = getSortedKeys();
       if (!keys.length) {
-        state.lastAscii = ''; state.lastCaption = ''; state.lastCsvRows = []; metaInfo.textContent = '';
+        state.lastEmail = null; document.getElementById('emailSubject').value = ''; state.lastAscii = ''; state.lastCaption = ''; state.lastCsvRows = []; metaInfo.textContent = '';
         preview.textContent = 'Belum ada data termuat. Klik Refresh GitHub atau Upload Manual.';
         return;
       }
@@ -552,13 +635,31 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       const groupTitle = 'Churn MTD per Group Branch';
       const groupTbl = buildBucketTable('Group Branch', sortedGroups, gMaps, keys, targetKey, cmpKeys);
 
-      state.lastCaption = [titleText, ...insights].join('\n');
+      const gIns = buildDimInsights('Group Branch', sortedGroups, gMaps, targetKey, cmpKeys);
+      const vIns = buildDimInsights('Vintage', VINTAGE_BUCKETS, vMaps, targetKey, cmpKeys);
+      const pIns = buildDimInsights('Paket Service', PAKET_BUCKETS, pMaps, targetKey, cmpKeys);
+      const sIns = ['▸ Ringkasan', ...insights];
+
+      const refK = cmpKeys[0];
+      const delta = refK ? ` (${tSum > sumsAll[refK] ? '▲' : tSum < sumsAll[refK] ? '▼' : '●'} ${fmtPct(tSum, sumsAll[refK])} vs ${state.meta[refK].short})` : '';
+      document.getElementById('emailSubject').value =
+        `[Report Churn] MTD 1–${cutoff} ${targetMeta.full} ${targetMeta.year}: ${fmtInt(tSum)}${delta}` + (badges.length ? ` | ${badges.join(' | ')}` : '');
+      const bucketData = (title, t, notes) => ({ title, headers: t.headers, rows: t.rows, foot: [t.totalRow], notes });
+      state.lastEmail = {
+        title: titleText, insights,
+        tables: [
+          { title: dailyTitle, headers: dailyHeaders, rows: dailyDataRows, foot: [...winRows, ...totRows], notes: sIns },
+          bucketData(groupTitle, groupTbl, gIns), bucketData(vintageTitle, vintageTbl, vIns), bucketData(paketTitle, paketTbl, pIns)
+        ]
+      };
+
+      state.lastCaption = [titleText, ...insights, '', ...gIns, '', ...vIns, '', ...pIns].join('\n');
       state.lastAscii = [
-        titleText, ...insights, '',
-        dailyTitle, ...dailyLines, '',
-        vintageTitle, ...vintageTbl.lines, '',
-        paketTitle, ...paketTbl.lines, '',
-        groupTitle, ...groupTbl.lines
+        titleText, '',
+        dailyTitle, ...dailyLines, ...sIns, '',
+        groupTitle, ...groupTbl.lines, ...gIns, '',
+        vintageTitle, ...vintageTbl.lines, ...vIns, '',
+        paketTitle, ...paketTbl.lines, ...pIns
       ].join('\n');
       state.lastCsvRows = [
         ['Judul', titleText], ...insights.map(i => ['Insight', i]),
@@ -567,8 +668,9 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
         ['Tabel', paketTitle], paketTbl.headers, ...paketTbl.rows, paketTbl.totalRow,
         ['Tabel', groupTitle], groupTbl.headers, ...groupTbl.rows, groupTbl.totalRow
       ];
-      preview.textContent = state.lastAscii;
-      metaInfo.textContent = 'Target: ' + targetMeta.label + ' (' + targetDaysTotal + ' hr)';
+      preview.innerHTML = buildEmail().html;
+      const lastDay = Math.max(0, ...Object.keys(dayMaps[targetKey]).map(Number).filter(d => d <= cutoff));
+      metaInfo.textContent = 'Target: ' + targetMeta.label + ' (' + targetDaysTotal + ' hr)' + (lastDay < cutoff ? ` | ⚠ data baru sampai tgl ${lastDay}, cut-off tgl ${cutoff}` : '');
     }
 
     async function handleFiles(fileList) {
@@ -670,6 +772,7 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
         };
         refill('groupFilter', state.groups);
         refill('branchFilter', state.branches);
+        setYesterday();
         syncMonthSelectors();
         render();
 
@@ -724,29 +827,29 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       }
     }
 
-    function renderToPngBlob(text) {
-      return new Promise(resolve => {
-        const lines = text.split('\n'), scale = 2, padX = 28, padY = 24, lineHeight = 20;
-        const fontSpec = '14px Consolas, "Courier New", monospace';
-        const mCtx = document.createElement('canvas').getContext('2d');
-        mCtx.font = fontSpec;
-        const maxW = Math.max(...lines.map(ln => mCtx.measureText(ln).width), 200);
-        const cssW = Math.ceil(maxW + padX * 2), cssH = Math.ceil(lines.length * lineHeight + padY * 2);
-        const canvas = document.createElement('canvas');
-        canvas.width = cssW * scale; canvas.height = cssH * scale;
-        const ctx = canvas.getContext('2d');
-        ctx.scale(scale, scale);
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cssW, cssH);
-        ctx.strokeStyle = '#d1d5db'; ctx.strokeRect(0.5, 0.5, cssW - 1, cssH - 1);
-        ctx.textBaseline = 'top';
-        lines.forEach((ln, idx) => {
-          const isHeader = idx === 0 || ln.startsWith('Churn per tanggal') || ln.startsWith('Churn MTD per Vintage') || ln.startsWith('Churn MTD per Paket') || ln.startsWith('Churn MTD per Group Branch');
-          ctx.fillStyle = isHeader ? '#111827' : '#1f2937';
-          ctx.font = isHeader ? 'bold 14px Consolas, "Courier New", monospace' : fontSpec;
-          ctx.fillText(ln, padX, padY + idx * lineHeight);
-        });
-        canvas.toBlob(blob => resolve(blob), 'image/png');
-      });
+    async function renderToPngBlob() {
+      const box = document.createElement('div');
+      box.style.cssText = 'position:absolute;left:-99999px;top:0;width:max-content;padding:20px;background:#ffffff;color:#111827;line-height:1.4;';
+      box.innerHTML = buildEmail().html;
+      document.body.appendChild(box);
+      const w = Math.ceil(box.getBoundingClientRect().width) + 4;
+      const h = Math.ceil(box.getBoundingClientRect().height) + 4;
+      box.style.position = 'static';
+      const xhtml = new XMLSerializer().serializeToString(box);
+      box.remove();
+      const k = Math.min(4, 16000 / Math.max(w, h));
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w * k}" height="${h * k}" viewBox="0 0 ${w} ${h}"><foreignObject width="100%" height="100%">${xhtml}</foreignObject></svg>`;
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      await img.decode();
+      const scale = Math.min(4, 16000 / Math.max(w, h));
+      const canvas = document.createElement('canvas');
+      canvas.width = w * scale; canvas.height = h * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      return new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Gagal membuat PNG')), 'image/png'));
     }
 
     async function copyText(text, okMsg) {
@@ -772,7 +875,7 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
     document.getElementById('copyImgBtn').addEventListener('click', async () => {
       if (!state.lastAscii) return;
       try {
-        const blob = await renderToPngBlob(state.lastAscii);
+        const blob = await renderToPngBlob();
         if (navigator.clipboard && window.ClipboardItem) {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
           const s = document.getElementById('statusText'); s.className = 'status ok'; s.textContent = 'Gambar PNG disalin! Paste ke WA.';
@@ -780,15 +883,48 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       } catch (err) { showError('Gagal copy gambar (' + (err?.message || err) + '). Gunakan Download PNG.'); }
     });
     document.getElementById('dlImgBtn').addEventListener('click', async () => {
-      if (!state.lastAscii) return;
-      const blob = await renderToPngBlob(state.lastAscii);
+      if (!state.lastEmail) return;
+      let blob;
+      try { blob = await renderToPngBlob(); } catch (err) { showError('Gagal membuat PNG: ' + (err?.message || err)); return; }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = 'churn_daily_vintage_paket_branch_v8.png'; a.click();
       URL.revokeObjectURL(url);
       const s = document.getElementById('statusText'); s.className = 'status ok'; s.textContent = 'PNG didownload!';
     });
+    function loadJsPdf() {
+      if (window.jspdf) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const el = document.createElement('script');
+        el.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+        el.onload = resolve;
+        el.onerror = () => { el.remove(); reject(new Error('Library PDF tidak termuat, cek internet')); };
+        document.head.appendChild(el);
+      });
+    }
+
+    document.getElementById('dlPdfBtn').addEventListener('click', async () => {
+      if (!state.lastEmail) return;
+      try {
+        await loadJsPdf();
+        const blob = await renderToPngBlob();
+        const bmp = await createImageBitmap(blob);
+        const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+        const w = 800, h = Math.round(w * bmp.height / bmp.width);
+        const pdf = new window.jspdf.jsPDF({ unit: 'pt', format: [w, h], orientation: h >= w ? 'p' : 'l', compress: true });
+        pdf.addImage(data, 'PNG', 0, 0, w, h, undefined, 'FAST');
+        const y = new Date(); y.setDate(y.getDate() - 1);
+        const tgl = [y.getFullYear(), String(y.getMonth() + 1).padStart(2, '0'), String(y.getDate()).padStart(2, '0')].join('-');
+        pdf.save(`report_churn_${state.selectedTarget}_sd_tgl_${document.getElementById('cutoffDay').value || tgl}.pdf`);
+        const s = document.getElementById('statusText'); s.className = 'status ok'; s.textContent = 'PDF didownload!';
+      } catch (err) { showError('Gagal membuat PDF: ' + (err?.message || err)); }
+    });
+
     document.getElementById('copyCaptionBtn').addEventListener('click', () => { if (state.lastCaption) copyText(state.lastCaption, 'Caption WA disalin!'); });
     document.getElementById('copyWaBtn').addEventListener('click', () => { if (state.lastAscii) copyText('```\n' + state.lastAscii + '\n```', 'Semua teks (```) disalin!'); });
+    const subjectVal = () => document.getElementById('emailSubject').value;
+    document.getElementById('copyEmailBtn').addEventListener('click', copyEmail);
+    document.getElementById('copySubjectBtn').addEventListener('click', () => copyText(subjectVal(), 'Subject disalin!'));
+    document.getElementById('mailtoBtn').addEventListener('click', () => { if (subjectVal()) location.href = 'mailto:?subject=' + encodeURIComponent(subjectVal()); });
     document.getElementById('csvBtn').addEventListener('click', () => {
       if (!state.lastCsvRows.length) return;
       const lines = state.lastCsvRows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(','));
@@ -798,6 +934,7 @@ Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manua
       URL.revokeObjectURL(url);
     });
 
+    setYesterday();
     render();
     if (document.getElementById('autoLoadGh').checked) {
       refreshFromGitHub();
