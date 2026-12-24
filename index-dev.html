@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Churn Daily, Group Branch, Vintage & Paket Comparison (v8 - GitHub Refresh)</title>
+
+<script>
+  (function () {
+    const CDN_URLS = [
+      'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+      'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js',
+      'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
+    ];
+
+    window.__xlsxReady = new Promise((resolve) => {
+      if (window.XLSX) return resolve(true);
+      let idx = 0;
+      const tryNext = () => {
+        if (window.XLSX) return resolve(true);
+        if (idx >= CDN_URLS.length) return resolve(false);
+        const s = document.createElement('script');
+        s.src = CDN_URLS[idx++];
+        s.async = true;
+        s.onload = () => resolve(Boolean(window.XLSX));
+        s.onerror = tryNext;
+        document.head.appendChild(s);
+      };
+      tryNext();
+    });
+  })();
+</script>
+
+  <style>
+    :root {
+      --bg: #ffffff; --fg: #111827; --muted: #4b5563; --border: #374151;
+      --light-border: #d1d5db; --panel: #f9fafb;
+      --info-bg: #eff6ff; --info-fg: #1d4ed8; --info-border: #93c5fd;
+      --err-bg: #fef2f2; --err-fg: #991b1b; --err-border: #fca5a5;
+      --ok-bg: #ecfdf5; --ok-fg: #065f46; --ok-border: #6ee7b7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; font-family: Consolas, "Courier New", monospace; font-size: 13px; color: var(--fg); background: var(--bg); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--light-border); background: var(--panel); max-width: 1320px; }
+    .toolbar label { font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+    .toolbar input[type="file"], .toolbar input[type="number"], .toolbar select { font-family: Consolas, "Courier New", monospace; font-size: 12px; padding: 4px 6px; border: 1px solid var(--light-border); background: #fff; }
+    .btn { font-family: Consolas, "Courier New", monospace; font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 700; }
+    .btn:hover:not(:disabled) { background: #eef2f7; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn.primary { background: var(--fg); color: #fff; }
+    .btn.gh { background: #1f2937; color: #fff; border-color: #111827; }
+    .btn.wa { background: #065f46; color: #fff; border-color: #065f46; }
+    .status { margin-left: auto; font-size: 11px; color: var(--muted); padding: 3px 8px; border: 1px solid transparent; }
+    .status.busy { color: var(--info-fg); background: var(--info-bg); border-color: var(--info-border); font-weight: 700; }
+    .status.ok { color: var(--ok-fg); background: var(--ok-bg); border-color: var(--ok-border); font-weight: 700; }
+    .status.err { color: var(--err-fg); background: var(--err-bg); border-color: var(--err-border); font-weight: 700; }
+    .progress-box { display: none; align-items: center; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--info-border); background: var(--info-bg); color: var(--info-fg); font-size: 12px; max-width: 1320px; }
+    .progress-box.active { display: flex; }
+    .spinner { width: 14px; height: 14px; border: 2px solid var(--info-border); border-top-color: var(--info-fg); border-radius: 50%; animation: spin 0.8s linear infinite; flex-shrink: 0; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .progress-track { flex: 1; height: 8px; background: #dbeafe; border: 1px solid #93c5fd; overflow: hidden; min-width: 120px; }
+    .progress-fill { height: 100%; width: 0%; background: var(--info-fg); transition: width 0.15s ease; }
+    .error-box { display: none; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--err-border); background: var(--err-bg); color: var(--err-fg); font-size: 12px; max-width: 1320px; white-space: pre-wrap; }
+    .error-box.active { display: block; }
+    .output-card { max-width: 1320px; border: 1px solid var(--border); background: #fff; }
+    .output-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--light-border); background: var(--panel); font-size: 12px; font-weight: 700; }
+    pre#waPreview { margin: 0; padding: 14px; font-family: Consolas, "Courier New", monospace; font-size: 13px; line-height: 1.42; overflow-x: auto; white-space: pre; background: #fff; color: var(--fg); min-height: 170px; }
+    .hint { margin-top: 8px; font-size: 11px; color: var(--muted); max-width: 1320px; }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="btn gh" id="refreshGhBtn" type="button">Refresh GitHub</button>
+    <label><input type="checkbox" id="autoLoadGh" checked /> Auto-load</label>
+    <label>Upload Manual <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" multiple /></label>
+    <label>Target <select id="targetMonth"><option value="">-</option></select></label>
+    <label>Pembanding 1 <select id="cmp1Month"><option value="">-</option></select></label>
+    <label>Pembanding 2 <select id="cmp2Month"><option value="">-</option></select></label>
+    <label>Cut-off Tgl <input type="number" id="cutoffDay" min="1" max="31" value="22" style="width:60px;" /></label>
+    <label>Window <input type="number" id="windowDays" min="1" max="31" value="7" style="width:52px;" /></label>
+    <label>Group Branch <select id="groupFilter"><option value="ALL">ALL</option></select></label>
+    <label>Branch Asli <select id="branchFilter"><option value="ALL">ALL</option></select></label>
+    <label>
+      Service
+      <select id="serviceFilter">
+        <option value="ALL">ALL</option>
+        <option value="CORE">CBN Fiber &amp; DirectNet</option>
+      </select>
+    </label>
+    <label>
+      Status
+      <select id="statusFilter">
+        <option value="ALL">ALL</option>
+        <option value="C">C</option>
+        <option value="D">D</option>
+      </select>
+    </label>
+    <button class="btn wa" id="copyImgBtn" type="button">Copy Gambar (PNG)</button>
+    <button class="btn primary" id="dlImgBtn" type="button">Download PNG</button>
+    <button class="btn" id="copyCaptionBtn" type="button">Copy Caption WA</button>
+    <button class="btn" id="copyWaBtn" type="button">Copy Semua (```)</button>
+    <button class="btn" id="csvBtn" type="button">Export CSV</button>
+    <button class="btn" id="clearBtn" type="button">Kosongkan</button>
+    <span class="status" id="statusText">Kosong</span>
+  </div>
+
+  <div class="progress-box" id="progressBox" role="status" aria-live="polite">
+    <div class="spinner"></div>
+    <div id="progressText">Sistem sedang membaca data...</div>
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+    <div id="progressMeta">0%</div>
+  </div>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <div class="output-card">
+    <div class="output-head">
+      <span>Preview Consolas (Judul + Insight + Daily + Group Branch + Vintage + Paket)</span>
+      <span id="metaInfo" style="color:var(--muted); font-weight:400;"></span>
+    </div>
+    <pre id="waPreview">Menyiapkan data dari GitHub (AlvyFahmy/monitoring-churn @ main)...
+Jika Auto-load nonaktif atau repo private, klik Refresh GitHub atau Upload Manual.</pre>
+  </div>
+
+  <div class="hint">
+    Sumber GitHub: <code>AlvyFahmy/monitoring-churn</code> (branch <code>main</code>). Upload file <code>Churn By Service Category_YYYY-MM.xlsx</code> baru ke repo lalu klik <strong>Refresh GitHub</strong>.
+  </div>
+
+  <script>
+    const GITHUB_OWNER  = 'AlvyFahmy';
+    const GITHUB_REPO   = 'monitoring-churn';
+    const GITHUB_BRANCH = 'main';
+
+    window.addEventListener('error', e => {
+      const box = document.getElementById('errorBox');
+      if (box) {
+        box.textContent = 'ERR_WINDOW: ' + (e.message || e.type) + (e.filename ? ` (${e.filename}:${e.lineno})` : '');
+        box.classList.add('active');
+      }
+    });
+
+    const MONTH_NAMES = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agt','Sep','Okt','Nov','Des'];
+    const MONTH_FULL_NAMES = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    const VINTAGE_BUCKETS = ['1–3 bln','4–6 bln','7–9 bln','10–12 bln','1–2 thn','2–3 thn','> 3 thn'];
+    const PAKET_BUCKETS = ['≤15 Mbps','20 Mbps','30 Mbps','50 Mbps','75 Mbps','100 Mbps','150–300 Mbps','≥500 Mbps*','Lainnya*'];
+
+    const ARBI_KEYWORDS = ['apt', 'gedung', 'plaza', 'mall', 'tower', 'itc', 'golf view'];
+    const DIY_KEYWORDS = ['sleman', 'bantul', 'yogyakarta'];
+
+    const state = {
+      cube: {}, meta: {}, groups: new Set(), branches: new Set(),
+      totalRows: 0, filesLoaded: 0, selectedTarget: '', selectedCmp1: '', selectedCmp2: '',
+      lastAscii: '', lastCaption: '', lastCsvRows: []
+    };
+
+    const getDaysInMonth = (year, monthIdx) => new Date(year, monthIdx + 1, 0).getDate();
+    const fmtInt = n => Number(n || 0).toLocaleString('id-ID');
+    const fmtDelta = n => { const v = Number(n || 0); return (v > 0 ? '+' : '') + v.toLocaleString('id-ID'); };
+    const fmtPct = (cur, prev) => !prev ? '-' : (((cur - prev) / prev) * 100 > 0 ? '+' : '') + (((cur - prev) / prev) * 100).toFixed(1).replace('.', ',') + '%';
+    const fmtShare = (part, total) => !total ? '0,0%' : ((part / total) * 100).toFixed(1).replace('.', ',') + '%';
+    const trendIcon = (cur, prev) => {
+      if (!prev) return '●';
+      const p = ((cur - prev) / prev) * 100;
+      return p > 2 ? '▲' : (p < -2 ? '▼' : '●');
+    };
+    const trendBadge = (cur, prev) => {
+      if (!prev) return '●';
+      const p = ((cur - prev) / prev) * 100;
+      return p > 2 ? '▲ naik (lebih buruk)' : (p < -2 ? '▼ turun (lebih baik)' : '● relatif sama');
+    };
+
+    function showError(msg) {
+      const box = document.getElementById('errorBox');
+      const statusEl = document.getElementById('statusText');
+      if (msg) {
+        box.textContent = msg; box.classList.add('active');
+        statusEl.className = 'status err'; statusEl.textContent = 'GAGAL';
+      } else {
+        box.textContent = ''; box.classList.remove('active'); statusEl.classList.remove('err');
+      }
+    }
+
+    function setBusy(isBusy, message = '', pct = 0, meta = '') {
+      const box = document.getElementById('progressBox');
+      const statusEl = document.getElementById('statusText');
+      box.classList.toggle('active', isBusy);
+      ['refreshGhBtn','autoLoadGh','fileInput','targetMonth','cmp1Month','cmp2Month','cutoffDay','windowDays','groupFilter','branchFilter','serviceFilter','statusFilter','copyImgBtn','dlImgBtn','copyCaptionBtn','copyWaBtn','csvBtn','clearBtn']
+        .forEach(id => { const el = document.getElementById(id); if (el) el.disabled = isBusy; });
+      if (isBusy) {
+        document.getElementById('progressText').textContent = message;
+        document.getElementById('progressFill').style.width = Math.max(0, Math.min(100, pct)) + '%';
+        document.getElementById('progressMeta').textContent = meta || Math.round(pct) + '%';
+        statusEl.className = 'status busy'; statusEl.textContent = 'MEMBACA...';
+      } else {
+        document.getElementById('progressFill').style.width = '0%';
+      }
+    }
+
+    function parseExcelDate(val) {
+      if (val === null || val === undefined || val === '') return null;
+      if (val instanceof Date && !isNaN(val)) return val;
+      if (typeof val === 'number' && typeof XLSX !== 'undefined' && XLSX.SSF) {
+        try {
+          const d = XLSX.SSF.parse_date_code(val);
+          if (d && d.y && d.m && d.d) return new Date(d.y, d.m - 1, d.d);
+        } catch {}
+      }
+      const s = String(val).trim();
+      if (!s || s === '-' || s === '0' || /^(null|nat|n\/a)$/i.test(s)) return null;
+      const mIso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+      if (mIso) return new Date(+mIso[1], +mIso[2] - 1, +mIso[3]);
+      const mSlash = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      if (mSlash) {
+        const a = +mSlash[1], b = +mSlash[2], y = +mSlash[3];
+        return a > 12 && b <= 12 ? new Date(y, b - 1, a) : new Date(y, a - 1, b);
+      }
+      const dt = new Date(s);
+      return isNaN(dt) ? null : dt;
+    }
+
+    function parseCsvLine(line, delim) {
+      const out = [];
+      let cur = '', inQ = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (inQ) {
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') inQ = false;
+          else cur += ch;
+        } else {
+          if (ch === '"') inQ = true;
+          else if (ch === delim) { out.push(cur); cur = ''; }
+          else cur += ch;
+        }
+      }
+      out.push(cur);
+      return out;
+    }
+
+    function readWorkbookLight(buf, fileName) {
+      if (/\.csv$/i.test(fileName)) {
+        const txt = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+        const lines = txt.split(/\r?\n/).filter(l => l.trim().length > 0);
+        const delim = (lines[0] || '').includes(';') ? ';' : ',';
+        return { sheetName: 'CSV', raw: lines.map(l => parseCsvLine(l, delim)) };
+      }
+      if (typeof XLSX === 'undefined') {
+        throw new Error('ERR_CDN_XLSX: Library SheetJS tidak termuat (cek koneksi internet atau pakai CSV).');
+      }
+      const optsList = [
+        { type: 'array', cellDates: false, cellFormula: false, cellHTML: false, cellStyles: false, dense: true },
+        { type: 'array', cellDates: false, cellFormula: false, cellHTML: false, cellStyles: false, dense: false },
+        { type: 'array', cellDates: false }
+      ];
+      let wb = null, lastErr = null;
+      for (const opts of optsList) {
+        try { wb = XLSX.read(buf, opts); break; } catch (e) { lastErr = e; }
+      }
+      if (!wb) throw new Error('ERR_XLSX_READ: ' + (lastErr?.message || lastErr));
+      const names = wb.SheetNames || [];
+      if (!names.length) throw new Error('ERR_NO_SHEET: Workbook tidak memiliki sheet.');
+      const sheetName = names.find(n => /churn/i.test(String(n))) || names[0];
+      const ws = wb.Sheets[sheetName];
+      if (!ws) throw new Error('ERR_SHEET_EMPTY: Sheet "' + sheetName + '" kosong.');
+      const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+      return { sheetName, sheets: names, raw };
+    }
+
+    function mapBranchGroup(location, region, projectId, city, fallbackBranch) {
+      const loc  = String(location || '').toLowerCase();
+      const reg  = String(region || '').toUpperCase().trim();
+      const proj = String(projectId || '').toUpperCase().trim();
+      const cty  = String(city || '').toLowerCase();
+      const fb   = String(fallbackBranch || '').toUpperCase().trim();
+
+      if (ARBI_KEYWORDS.some(k => loc.includes(k))) return 'JAKARTA ARBI';
+      if (reg === 'JAKARTA' || fb === 'JAKARTA' || proj.startsWith('JMS')) return 'JABEKA';
+      if (DIY_KEYWORDS.some(k => cty.includes(k))) return 'D.I. YOGYAKARTA';
+      return reg || fb || 'LAINNYA';
+    }
+
+    function isCoreService(serviceType) {
+      const s = String(serviceType || '').toLowerCase();
+      if (!s) return false;
+      if (s.includes('idm') || s.includes('wifi service') || s.includes('mailbox')) return false;
+      return s.includes('cbn fiber') || s.includes('directnet') || s.includes('fiber');
+    }
+
+    function mapPaketBucket(serviceType) {
+      const s = String(serviceType || '').trim();
+      if (!s) return 'Lainnya*';
+      if (/\b1\s*g\b/i.test(s)) return '≥500 Mbps*';
+      const m = s.match(/(\d+(?:[.,]\d+)?)(?=\s*(?:mbps|m\b|-|\bnew\b|\bsafe\b|\bpro\b|\bsoho\b|\bcombo\b|$))/i);
+      if (!m) return 'Lainnya*';
+      const mbps = parseFloat(m[1].replace(',', '.'));
+      if (Number.isNaN(mbps)) return 'Lainnya*';
+      if (mbps <= 15) return '≤15 Mbps';
+      if (mbps === 20) return '20 Mbps';
+      if (mbps === 30) return '30 Mbps';
+      if (mbps === 50) return '50 Mbps';
+      if (mbps === 75) return '75 Mbps';
+      if (mbps === 100) return '100 Mbps';
+      if (mbps >= 150 && mbps <= 300) return '150–300 Mbps';
+      if (mbps >= 500) return '≥500 Mbps*';
+      return 'Lainnya*';
+    }
+
+    function getVintageBucket(activationDt, frozenDt, expirationDt) {
+      const endDt = frozenDt || expirationDt;
+      if (!activationDt || !endDt) return '> 3 thn';
+      let months = (endDt.getFullYear() - activationDt.getFullYear()) * 12 + (endDt.getMonth() - activationDt.getMonth());
+      if (endDt.getDate() < activationDt.getDate()) months -= 1;
+      if (months < 0) months = 0;
+      if (months <= 3) return '1–3 bln';
+      if (months <= 6) return '4–6 bln';
+      if (months <= 9) return '7–9 bln';
+      if (months <= 12) return '10–12 bln';
+      if (months <= 24) return '1–2 thn';
+      if (months <= 36) return '2–3 thn';
+      return '> 3 thn';
+    }
+
+    function extractYmFromFilename(name) {
+      const m = String(name || '').match(/(20\d{2})[-_](0[1-9]|1[0-2])/);
+      return m ? { year: +m[1], monthIdx: +m[2] - 1, ymKey: m[1] + '-' + m[2] } : null;
+    }
+
+    function addRecord(ymKey, year, monthIdx, day, group, branch, isCore, status, vintageBucket, paketBucket) {
+      if (!state.meta[ymKey]) {
+        state.meta[ymKey] = {
+          key: ymKey, year, monthIdx, daysInMonth: getDaysInMonth(year, monthIdx),
+          short: MONTH_NAMES[monthIdx], full: MONTH_FULL_NAMES[monthIdx], label: MONTH_NAMES[monthIdx] + ' ' + year
+        };
+      }
+      const grp = group || 'LAINNYA';
+      const br = branch || '_EMPTY_';
+      const svc = isCore ? 'CORE' : 'OTHER';
+      const st = status || '_EMPTY_';
+      state.groups.add(grp);
+      if (br !== '_EMPTY_') state.branches.add(br);
+
+      state.cube[ymKey] ??= {};
+      state.cube[ymKey][grp] ??= {};
+      state.cube[ymKey][grp][br] ??= {};
+      state.cube[ymKey][grp][br][svc] ??= {};
+      state.cube[ymKey][grp][br][svc][st] ??= {};
+      const cell = state.cube[ymKey][grp][br][svc][st][day] ??= { total: 0, vintage: {}, paket: {} };
+      cell.total += 1;
+      cell.vintage[vintageBucket] = (cell.vintage[vintageBucket] || 0) + 1;
+      cell.paket[paketBucket] = (cell.paket[paketBucket] || 0) + 1;
+    }
+
+    function queryMonth(ymKey, cutoff, filters) {
+      const dayMap = {}, vintageMap = {}, paketMap = {}, groupMap = {};
+      for (const vb of VINTAGE_BUCKETS) vintageMap[vb] = 0;
+      for (const pb of PAKET_BUCKETS) paketMap[pb] = 0;
+      const byGrp = state.cube[ymKey];
+      if (!byGrp) return { dayMap, vintageMap, paketMap, groupMap };
+
+      const grpKeys = filters.group === 'ALL' ? Object.keys(byGrp) : (byGrp[filters.group] ? [filters.group] : []);
+      for (const grp of grpKeys) {
+        const byBr = byGrp[grp];
+        const brKeys = filters.branch === 'ALL' ? Object.keys(byBr) : (byBr[filters.branch] ? [filters.branch] : []);
+        for (const br of brKeys) {
+          const bySvc = byBr[br];
+          const svcKeys = filters.service === 'ALL' ? Object.keys(bySvc) : (bySvc[filters.service] ? [filters.service] : []);
+          for (const svc of svcKeys) {
+            const bySt = bySvc[svc];
+            const stKeys = filters.status === 'ALL' ? Object.keys(bySt) : (bySt[filters.status] ? [filters.status] : []);
+            for (const st of stKeys) {
+              for (const [dStr, cell] of Object.entries(bySt[st])) {
+                const d = +dStr;
+                dayMap[d] = (dayMap[d] || 0) + cell.total;
+                if (d >= 1 && d <= cutoff) {
+                  groupMap[grp] = (groupMap[grp] || 0) + cell.total;
+                  for (const [vb, cnt] of Object.entries(cell.vintage)) vintageMap[vb] = (vintageMap[vb] || 0) + cnt;
+                  for (const [pb, cnt] of Object.entries(cell.paket)) paketMap[pb] = (paketMap[pb] || 0) + cnt;
+                }
+              }
+            }
+          }
+        }
+      }
+      return { dayMap, vintageMap, paketMap, groupMap };
+    }
+
+    const getSortedKeys = () => Object.keys(state.meta).sort();
+
+    function syncMonthSelectors() {
+      const keys = getSortedKeys();
+      const tSel = document.getElementById('targetMonth');
+      const c1Sel = document.getElementById('cmp1Month');
+      const c2Sel = document.getElementById('cmp2Month');
+      const fill = (sel, allowEmpty) => {
+        sel.innerHTML = allowEmpty ? '<option value="">-</option>' : '';
+        for (const k of keys) {
+          const opt = document.createElement('option'); opt.value = k; opt.textContent = state.meta[k].label; sel.appendChild(opt);
+        }
+      };
+      fill(tSel, false); fill(c1Sel, true); fill(c2Sel, true);
+      if (!keys.length) { state.selectedTarget = state.selectedCmp1 = state.selectedCmp2 = ''; return; }
+      if (!keys.includes(state.selectedTarget)) state.selectedTarget = keys[keys.length - 1];
+      if (!keys.includes(state.selectedCmp1) || state.selectedCmp1 === state.selectedTarget) state.selectedCmp1 = keys.length >= 2 ? keys[keys.length - 2] : '';
+      if (!keys.includes(state.selectedCmp2) || [state.selectedTarget, state.selectedCmp1].includes(state.selectedCmp2)) {
+        const cands = keys.filter(k => k !== state.selectedTarget && k !== state.selectedCmp1);
+        state.selectedCmp2 = cands.length ? cands[cands.length - 1] : '';
+      }
+      tSel.value = state.selectedTarget; c1Sel.value = state.selectedCmp1; c2Sel.value = state.selectedCmp2;
+    }
+
+    function padCell(str, width, align) {
+      const s = String(str);
+      if (s.length >= width) return s;
+      return align === 'left' ? s + ' '.repeat(width - s.length) : ' '.repeat(width - s.length) + s;
+    }
+
+    function buildAsciiTable(headers, aligns, rows, footerRows, hasDoubleFooter) {
+      const all = [headers, ...rows, ...footerRows];
+      const widths = headers.map((_, ci) => Math.max(...all.map(r => String(r[ci] ?? '').length)));
+      const makeLine = row => row.map((c, i) => padCell(c, widths[i], aligns[i])).join(' | ');
+      const sepLine = widths.map(w => '-'.repeat(w)).join('-+-');
+      const eqLine = widths.map(w => '='.repeat(w)).join('=+=');
+      const out = [makeLine(headers), eqLine, ...rows.map(makeLine)];
+      if (footerRows.length) { out.push(sepLine); out.push(...footerRows.map(makeLine)); if (hasDoubleFooter) out.push(eqLine); }
+      return out;
+    }
+
+    function buildBucketTable(labelCol, buckets, mapsByMonth, keys, targetKey, cmpKeys) {
+      const sums = {};
+      for (const k of keys) sums[k] = buckets.reduce((acc, b) => acc + (mapsByMonth[k][b] || 0), 0);
+      const headers = [labelCol, ...keys.map(k => state.meta[k].short)];
+      const aligns = ['left', ...keys.map(() => 'right')];
+      for (const ck of cmpKeys) { headers.push('Δ vs ' + state.meta[ck].short, 'Δ%'); aligns.push('right', 'right'); }
+      headers.push('Share'); aligns.push('right');
+
+      const rows = buckets.map(b => {
+        const row = [b];
+        for (const k of keys) row.push(fmtInt(mapsByMonth[k][b] || 0));
+        const tVal = mapsByMonth[targetKey][b] || 0;
+        for (const ck of cmpKeys) {
+          const cVal = mapsByMonth[ck][b] || 0;
+          row.push(fmtDelta(tVal - cVal), fmtPct(tVal, cVal) + ' ' + trendIcon(tVal, cVal));
+        }
+        row.push(fmtShare(tVal, sums[targetKey]));
+        return row;
+      });
+      const totalRow = ['Total'];
+      for (const k of keys) totalRow.push(fmtInt(sums[k]));
+      const tSum = sums[targetKey] || 0;
+      for (const ck of cmpKeys) {
+        const cSum = sums[ck] || 0;
+        totalRow.push(fmtDelta(tSum - cSum), fmtPct(tSum, cSum) + ' ' + trendIcon(tSum, cSum));
+      }
+      totalRow.push('100,0%');
+      return { headers, rows, totalRow, lines: buildAsciiTable(headers, aligns, rows, [totalRow], true) };
+    }
+
+    function render() {
+      const preview = document.getElementById('waPreview');
+      const metaInfo = document.getElementById('metaInfo');
+      const cutoff = Math.max(1, Math.min(31, parseInt(document.getElementById('cutoffDay').value || '22', 10)));
+      const winDays = Math.max(1, Math.min(cutoff, parseInt(document.getElementById('windowDays').value || '7', 10)));
+      const filters = {
+        group: document.getElementById('groupFilter').value,
+        branch: document.getElementById('branchFilter').value,
+        service: document.getElementById('serviceFilter').value,
+        status: document.getElementById('statusFilter').value
+      };
+      const keys = getSortedKeys();
+      if (!keys.length) {
+        state.lastAscii = ''; state.lastCaption = ''; state.lastCsvRows = []; metaInfo.textContent = '';
+        preview.textContent = 'Belum ada data termuat. Klik Refresh GitHub atau Upload Manual.';
+        return;
+      }
+
+      const targetKey = state.selectedTarget || keys[keys.length - 1];
+      const cmpKeys = [state.selectedCmp1, state.selectedCmp2].filter(k => k && state.meta[k] && k !== targetKey);
+      const dayMaps = {}, vMaps = {}, pMaps = {}, gMaps = {};
+      const activeGroupsSet = new Set();
+      for (const k of keys) {
+        const q = queryMonth(k, cutoff, filters);
+        dayMaps[k] = q.dayMap; vMaps[k] = q.vintageMap; pMaps[k] = q.paketMap; gMaps[k] = q.groupMap;
+        Object.keys(q.groupMap).forEach(g => activeGroupsSet.add(g));
+      }
+      const sortedGroups = Array.from(activeGroupsSet).sort((a, b) => (gMaps[targetKey][b] || 0) - (gMaps[targetKey][a] || 0));
+
+      const winStart = cutoff - winDays + 1;
+      const targetMeta = state.meta[targetKey];
+      const targetDaysTotal = targetMeta.daysInMonth;
+      const badges = [];
+      if (filters.group !== 'ALL') badges.push(filters.group);
+      if (filters.branch !== 'ALL') badges.push('Branch:' + filters.branch);
+      if (filters.service === 'CORE') badges.push('CBN Fiber & DirectNet');
+      if (filters.status !== 'ALL') badges.push('Status ' + filters.status);
+      const titleText = `Churn MTD · tgl 1–${cutoff} ${targetMeta.full} ${targetMeta.year}` + (badges.length ? ` (${badges.join(' | ')})` : '');
+
+      const sumsAll = {}, sumsWin = {}, sumsFull = {};
+      for (const k of keys) { sumsAll[k] = 0; sumsWin[k] = 0; sumsFull[k] = 0; }
+      for (let d = 1; d <= 31; d++) for (const k of keys) sumsFull[k] += (dayMaps[k][d] || 0);
+
+      const dailyDataRows = [];
+      for (let d = 1; d <= cutoff; d++) {
+        const row = ['Tgl ' + d];
+        for (const k of keys) { const val = dayMaps[k][d] || 0; sumsAll[k] += val; if (d >= winStart) sumsWin[k] += val; row.push(fmtInt(val)); }
+        const tVal = dayMaps[targetKey][d] || 0;
+        for (const ck of cmpKeys) row.push(fmtDelta(tVal - (dayMaps[ck][d] || 0)));
+        dailyDataRows.push(row);
+      }
+
+      const makeSumRows = (title, sums, div) => {
+        const r1 = [title], r2 = ['  per hari'];
+        for (const k of keys) { r1.push(fmtInt(sums[k])); r2.push(fmtInt(Math.round((sums[k] || 0) / div))); }
+        const tSum = sums[targetKey] || 0;
+        for (const ck of cmpKeys) { const cSum = sums[ck] || 0; r1.push(fmtDelta(tSum - cSum)); r2.push(fmtPct(tSum, cSum)); }
+        return [r1, r2];
+      };
+      const winRows = makeSumRows('Tgl ' + winStart + '-' + cutoff + ' (' + winDays + 'h)', sumsWin, winDays);
+      const totRows = makeSumRows('Tgl 1-' + cutoff, sumsAll, cutoff);
+
+      const tSum = sumsAll[targetKey] || 0, tAvg = Math.round(tSum / cutoff), remTargetDays = Math.max(0, targetDaysTotal - cutoff);
+      const insights = [`• Churn MTD ${targetMeta.short} (tgl 1–${cutoff}): ${fmtInt(tSum)} (${fmtInt(tAvg)} per hari)`];
+      for (const ck of cmpKeys) {
+        const cMeta = state.meta[ck], cSum = sumsAll[ck] || 0;
+        insights.push(`• vs ${cMeta.short} (tgl 1–${cutoff}: ${fmtInt(cSum)}): ${trendBadge(tSum, cSum)} ${fmtDelta(tSum - cSum)} (${fmtPct(tSum, cSum)})`);
+      }
+      if (cmpKeys.length) {
+        const refKey = cmpKeys[0], refMeta = state.meta[refKey], refDaysTotal = refMeta.daysInMonth;
+        const refMtd = sumsAll[refKey] || 0, refFull = sumsFull[refKey] || 0;
+        const refRemDays = Math.max(0, refDaysTotal - cutoff), refRemTotal = Math.max(0, refFull - refMtd);
+        let projEnd, projNote;
+        if (remTargetDays === 0) { projEnd = tSum; projNote = `${targetMeta.short} sudah akhir bulan`; }
+        else if (refRemDays > 0 && refRemTotal > 0) { const refRemAvg = refRemTotal / refRemDays; projEnd = Math.round(tSum + remTargetDays * refRemAvg); projNote = `pola sisa hari ${refMeta.short}: ${fmtInt(Math.round(refRemAvg))}/hari`; }
+        else { projEnd = Math.round((tSum / cutoff) * targetDaysTotal); projNote = `run-rate linear (data sisa hari ${refMeta.short} kosong)`; }
+        insights.push(`• Proyeksi akhir ${targetMeta.full}: ±${fmtInt(projEnd)} vs ${refMeta.short} sebulan ${fmtInt(refFull)}: ${trendBadge(projEnd, refFull)} ${fmtPct(projEnd, refFull)}; per hari ${fmtInt(Math.round(projEnd / targetDaysTotal))} vs ${fmtInt(Math.round(refFull / refDaysTotal))}`);
+        insights.push(`  (${projNote})`);
+      }
+      const tWin = sumsWin[targetKey] || 0;
+      const winParts = cmpKeys.map(ck => `${state.meta[ck].short} ${fmtInt(sumsWin[ck] || 0)}: ${trendBadge(tWin, sumsWin[ck] || 0)} ${fmtPct(tWin, sumsWin[ck] || 0)}`);
+      insights.push(`• ${winDays} hari terakhir (tgl ${winStart}–${cutoff}): ${fmtInt(tWin)}` + (winParts.length ? ' vs ' + winParts.join(', ') : ''));
+
+      const dailyTitle = `Churn per tanggal (${[...keys].reverse().map(k => state.meta[k].short).join(' vs ')})`;
+      const dailyHeaders = ['Tanggal', ...keys.map(k => state.meta[k].short), ...cmpKeys.map(ck => 'Δ ' + state.meta[ck].short)];
+      const dailyAligns = ['left', ...keys.map(() => 'right'), ...cmpKeys.map(() => 'right')];
+      const dailyLines = buildAsciiTable(dailyHeaders, dailyAligns, dailyDataRows, [...winRows, ...totRows], true);
+
+      const groupTitle = 'Churn MTD per Group Branch';
+      const groupTbl = buildBucketTable('Group Branch', sortedGroups, gMaps, keys, targetKey, cmpKeys);
+	  
+      const vintageTitle = 'Churn MTD per Vintage (lama berlangganan)';
+      const vintageTbl = buildBucketTable('Vintage', VINTAGE_BUCKETS, vMaps, keys, targetKey, cmpKeys);
+
+      const paketTitle = 'Churn MTD per Paket (Service Type grouping)';
+      const paketTbl = buildBucketTable('Paket', PAKET_BUCKETS, pMaps, keys, targetKey, cmpKeys);
+
+      state.lastCaption = [titleText, ...insights].join('\n');
+      state.lastAscii = [
+        titleText, ...insights, '',
+        dailyTitle, ...dailyLines, '',
+        groupTitle, ...groupTbl.lines, '',
+        vintageTitle, ...vintageTbl.lines, '',
+        paketTitle, ...paketTbl.lines
+      ].join('\n');
+      state.lastCsvRows = [
+        ['Judul', titleText], ...insights.map(i => ['Insight', i]),
+        ['Tabel', dailyTitle], dailyHeaders, ...dailyDataRows, ...winRows, ...totRows,
+        ['Tabel', groupTitle], groupTbl.headers, ...groupTbl.rows, groupTbl.totalRow,
+        ['Tabel', vintageTitle], vintageTbl.headers, ...vintageTbl.rows, vintageTbl.totalRow,
+        ['Tabel', paketTitle], paketTbl.headers, ...paketTbl.rows, paketTbl.totalRow
+      ];
+      preview.textContent = state.lastAscii;
+      metaInfo.textContent = 'Target: ' + targetMeta.label + ' (' + targetDaysTotal + ' hr)';
+    }
+
+    async function handleFiles(fileList) {
+      showError('');
+      const startTime = performance.now();
+      const errors = [];
+      const totalFiles = fileList.length;
+      setBusy(true, 'Membaca ' + totalFiles + ' file...', 2, '0/' + totalFiles);
+
+      try {
+        for (let fIdx = 0; fIdx < totalFiles; fIdx++) {
+          const file = fileList[fIdx];
+          const basePct = (fIdx / totalFiles) * 100;
+          setBusy(true, `Membaca ${file.name} (${fIdx + 1}/${totalFiles})...`, basePct + 4, ((performance.now() - startTime) / 1000).toFixed(1) + 's');
+          await new Promise(r => setTimeout(r, 20));
+
+          let parsed;
+          try {
+            const buf = await file.arrayBuffer();
+            parsed = readWorkbookLight(buf, file.name);
+          } catch (e) {
+            errors.push(`${file.name}: ${e?.message || e}`);
+            continue;
+          }
+
+          const raw = parsed.raw || [];
+          let headerIdx = -1, headers = [];
+          for (let i = 0; i < Math.min(25, raw.length); i++) {
+            const row = raw[i] || [];
+            if (row.some(c => String(c).trim().toLowerCase() === 'expiration date')) { headerIdx = i; headers = row; break; }
+          }
+          const colMap = {};
+          if (headerIdx >= 0) {
+            headers.forEach((h, idx) => { const k = String(h || '').trim().toLowerCase(); if (k && !(k in colMap)) colMap[k] = idx; });
+          }
+
+          const expIdx = colMap['expiration date'];
+          const actIdx = colMap['activation date'];
+          const frzIdx = colMap['frozen date'] ?? colMap['freeze date'];
+          const branchIdx = colMap['branch'];
+          const statusIdx = colMap['customer status'];
+          const custIdx = colMap['cust id'];
+          const locIdx = colMap['location'];
+          const regIdx = colMap['region'];
+          const projIdx = colMap['project id'];
+          const cityIdx = colMap['city'];
+          const svcTypeIdx = colMap['service type'];
+          const fallbackYm = extractYmFromFilename(file.name);
+
+          if (expIdx === undefined && !fallbackYm) {
+            errors.push(`${file.name} [sheet=${parsed.sheetName}, hdrRow=${headerIdx + 1}]: ERR_MISSING_COL "Expiration Date" tidak ditemukan.`);
+            continue;
+          }
+
+          const startRow = headerIdx >= 0 ? headerIdx + 1 : 0;
+          const totalRowsInFile = Math.max(1, raw.length - startRow);
+          let fileRows = 0;
+
+          for (let r = startRow; r < raw.length; r++) {
+            if ((r - startRow) % 5000 === 0) {
+              const innerPct = basePct + (((r - startRow) / totalRowsInFile) * (100 / totalFiles));
+              setBusy(true, `Membaca ${file.name} (${r - startRow}/${totalRowsInFile})`, innerPct, ((performance.now() - startTime) / 1000).toFixed(1) + 's');
+              await new Promise(r => setTimeout(r, 0));
+            }
+            const row = raw[r];
+            if (!row || !row.length) continue;
+            if (custIdx !== undefined) {
+              const custId = String(row[custIdx] ?? '').trim();
+              if (!custId || custId === 'Cust ID') continue;
+            }
+            const expDt = expIdx !== undefined ? parseExcelDate(row[expIdx]) : null;
+            let ymKey, year, monthIdx, day;
+            if (expDt) { year = expDt.getFullYear(); monthIdx = expDt.getMonth(); day = expDt.getDate(); ymKey = year + '-' + String(monthIdx + 1).padStart(2, '0'); }
+            else if (fallbackYm) { ({ year, monthIdx, ymKey } = fallbackYm); day = 1; }
+            else continue;
+
+            const actDt = actIdx !== undefined ? parseExcelDate(row[actIdx]) : null;
+            const frzDt = frzIdx !== undefined ? parseExcelDate(row[frzIdx]) : null;
+            const vb = getVintageBucket(actDt, frzDt, expDt);
+            const branch = branchIdx !== undefined ? String(row[branchIdx] ?? '').trim() : '';
+            const status = statusIdx !== undefined ? String(row[statusIdx] ?? '').trim() : '';
+            const serviceType = svcTypeIdx !== undefined ? String(row[svcTypeIdx] ?? '').trim() : '';
+            const group = mapBranchGroup(locIdx !== undefined ? row[locIdx] : '', regIdx !== undefined ? row[regIdx] : '', projIdx !== undefined ? row[projIdx] : '', cityIdx !== undefined ? row[cityIdx] : '', branch);
+            const isCore = isCoreService(serviceType);
+            const paketBucket = mapPaketBucket(serviceType);
+
+            addRecord(ymKey, year, monthIdx, day, group, branch, isCore, status, vb, paketBucket);
+            fileRows++; state.totalRows++;
+          }
+          if (fileRows === 0) errors.push(`${file.name} [sheet=${parsed.sheetName}]: ERR_ZERO_ROWS 0 baris valid terbaca.`);
+          else state.filesLoaded++;
+        }
+
+        const refill = (id, set) => {
+          const sel = document.getElementById(id), cur = sel.value;
+          sel.innerHTML = '<option value="ALL">ALL</option>';
+          Array.from(set).sort().forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; sel.appendChild(o); });
+          if (Array.from(set).includes(cur)) sel.value = cur;
+        };
+        refill('groupFilter', state.groups);
+        refill('branchFilter', state.branches);
+        syncMonthSelectors();
+        render();
+
+        const sec = ((performance.now() - startTime) / 1000).toFixed(1);
+        if (errors.length) showError(errors.join('\n'));
+        else {
+          const s = document.getElementById('statusText');
+          s.className = 'status ok';
+          s.textContent = `OK (${sec}s) | ${state.totalRows.toLocaleString('id-ID')} baris | ${Object.keys(state.meta).length} bulan`;
+        }
+      } catch (err) {
+        showError('ERR_RUNTIME: ' + (err?.message || err));
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function refreshFromGitHub() {
+      showError('');
+      setBusy(true, 'Mengambil daftar file dari GitHub...', 5, 'API');
+      try {
+        const apiUrl = `[https://api.github.com/repos/$](https://api.github.com/repos/$){GITHUB_OWNER}/${GITHUB_REPO}/contents/?ref=${GITHUB_BRANCH}&t=${Date.now()}`;
+        const res = await fetch(apiUrl, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`ERR_GH_API: HTTP ${res.status}`);
+
+        const items = await res.json();
+        const dataFiles = (Array.isArray(items) ? items : [])
+          .filter(it => it.type === 'file' && /^Churn By Service Category_.*\.(xlsx|xls|csv)$/i.test(it.name))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        if (!dataFiles.length) throw new Error('ERR_GH_NO_FILES: Tidak ada file Churn By Service Category di repo.');
+
+        state.cube = {}; state.meta = {}; state.groups.clear(); state.branches.clear();
+        state.totalRows = state.filesLoaded = 0;
+
+        const fetchedFiles = [];
+        for (let i = 0; i < dataFiles.length; i++) {
+          const it = dataFiles[i];
+          const baseUrl = it.download_url || `[https://raw.githubusercontent.com/$](https://raw.githubusercontent.com/$){GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_BRANCH}/${encodeURIComponent(it.name)}`;
+          const url = baseUrl + (baseUrl.includes('?') ? '&' : '?') + `t=${Date.now()}`;
+          setBusy(true, `Mengunduh ${it.name} (${i + 1}/${dataFiles.length})...`, 10 + (i / dataFiles.length) * 25, 'GH');
+          const fRes = await fetch(url, { cache: 'no-store' });
+          if (!fRes.ok) throw new Error(`ERR_GH_FETCH [${it.name}]: HTTP ${fRes.status}`);
+          const buf = await fRes.arrayBuffer();
+          fetchedFiles.push(new File([buf], it.name, { type: 'application/octet-stream' }));
+        }
+
+        await handleFiles(fetchedFiles);
+      } catch (err) {
+        showError(err?.message || String(err));
+        setBusy(false);
+      }
+    }
+
+    function renderToPngBlob(text) {
+      return new Promise(resolve => {
+        const lines = text.split('\n'), scale = 2, padX = 28, padY = 24, lineHeight = 20;
+        const fontSpec = '14px Consolas, "Courier New", monospace';
+        const mCtx = document.createElement('canvas').getContext('2d');
+        mCtx.font = fontSpec;
+        const maxW = Math.max(...lines.map(ln => mCtx.measureText(ln).width), 200);
+        const cssW = Math.ceil(maxW + padX * 2), cssH = Math.ceil(lines.length * lineHeight + padY * 2);
+        const canvas = document.createElement('canvas');
+        canvas.width = cssW * scale; canvas.height = cssH * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, cssW, cssH);
+        ctx.strokeStyle = '#d1d5db'; ctx.strokeRect(0.5, 0.5, cssW - 1, cssH - 1);
+        ctx.textBaseline = 'top';
+        lines.forEach((ln, idx) => {
+          const isHeader = idx === 0 || ln.startsWith('Churn per tanggal') || ln.startsWith('Churn MTD per Group Branch') || ln.startsWith('Churn MTD per Paket') || ln.startsWith('Churn MTD per Vintage');
+          ctx.fillStyle = isHeader ? '#111827' : '#1f2937';
+          ctx.font = isHeader ? 'bold 14px Consolas, "Courier New", monospace' : fontSpec;
+          ctx.fillText(ln, padX, padY + idx * lineHeight);
+        });
+        canvas.toBlob(blob => resolve(blob), 'image/png');
+      });
+    }
+
+    async function copyText(text, okMsg) {
+      if (!text) return;
+      try { await navigator.clipboard.writeText(text); const s = document.getElementById('statusText'); s.className = 'status ok'; s.textContent = okMsg; }
+      catch { showError('Gagal menyalin otomatis. Block teks di kotak preview lalu tekan Ctrl+C.'); }
+    }
+
+    document.getElementById('refreshGhBtn').addEventListener('click', refreshFromGitHub);
+    document.getElementById('fileInput').addEventListener('change', e => { if (e.target.files?.length) handleFiles(e.target.files); e.target.value = ''; });
+    document.getElementById('targetMonth').addEventListener('change', e => { state.selectedTarget = e.target.value; render(); });
+    document.getElementById('cmp1Month').addEventListener('change', e => { state.selectedCmp1 = e.target.value; render(); });
+    document.getElementById('cmp2Month').addEventListener('change', e => { state.selectedCmp2 = e.target.value; render(); });
+    ['cutoffDay','windowDays','groupFilter','branchFilter','serviceFilter','statusFilter'].forEach(id => document.getElementById(id).addEventListener('input', render));
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      state.cube = {}; state.meta = {}; state.groups.clear(); state.branches.clear();
+      state.totalRows = state.filesLoaded = 0; state.selectedTarget = state.selectedCmp1 = state.selectedCmp2 = '';
+      document.getElementById('groupFilter').innerHTML = '<option value="ALL">ALL</option>';
+      document.getElementById('branchFilter').innerHTML = '<option value="ALL">ALL</option>';
+      syncMonthSelectors(); showError('');
+      const s = document.getElementById('statusText'); s.className = 'status'; s.textContent = 'Kosong'; render();
+    });
+    document.getElementById('copyImgBtn').addEventListener('click', async () => {
+      if (!state.lastAscii) return;
+      try {
+        const blob = await renderToPngBlob(state.lastAscii);
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          const s = document.getElementById('statusText'); s.className = 'status ok'; s.textContent = 'Gambar PNG disalin! Paste ke WA.';
+        } else showError('Browser tidak mendukung copy gambar langsung. Gunakan Download PNG.');
+      } catch (err) { showError('Gagal copy gambar (' + (err?.message || err) + '). Gunakan Download PNG.'); }
+    });
+    document.getElementById('dlImgBtn').addEventListener('click', async () => {
+      if (!state.lastAscii) return;
+      const blob = await renderToPngBlob(state.lastAscii);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'churn_daily_vintage_paket_branch_v8.png'; a.click();
+      URL.revokeObjectURL(url);
+      const s = document.getElementById('statusText'); s.className = 'status ok'; s.textContent = 'PNG didownload!';
+    });
+    document.getElementById('copyCaptionBtn').addEventListener('click', () => { if (state.lastCaption) copyText(state.lastCaption, 'Caption WA disalin!'); });
+    document.getElementById('copyWaBtn').addEventListener('click', () => { if (state.lastAscii) copyText('```\n' + state.lastAscii + '\n```', 'Semua teks (```) disalin!'); });
+    document.getElementById('csvBtn').addEventListener('click', () => {
+      if (!state.lastCsvRows.length) return;
+      const lines = state.lastCsvRows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(','));
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'churn_daily_vintage_paket_branch_v8.csv'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    render();
+    if (document.getElementById('autoLoadGh').checked) {
+      refreshFromGitHub();
+    }
+  </script>
+</body>
+</html>
